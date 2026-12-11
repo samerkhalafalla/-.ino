@@ -26,14 +26,15 @@ jobs:
       - name: Install dependencies and build web app
         run: |
           npm install --legacy-peer-deps
+          npx --yes @capacitor/cli --version || npm install --no-save --legacy-peer-deps @capacitor/cli @capacitor/core @capacitor/android
           npm run build
 
       - name: Sync Capacitor Android
         run: |
           if [ ! -d "android" ]; then
-            npx cap add android
+            npx --yes @capacitor/cli add android
           fi
-          npx cap sync android
+          npx --yes @capacitor/cli sync android
 
       - name: Build Debug APK
         working-directory: android
