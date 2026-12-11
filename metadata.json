@@ -1,0 +1,6 @@
+{
+  "name": "توصيلة كفر الشيخ",
+  "description": "تطبيق محلي لنقل الركاب (توك توك، موتوسيكل، سيارة ملاكي) وتوصيل الطلبات داخل قرية في محافظة كفر الشيخ والقرى المجاورة بدون إنترنت.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

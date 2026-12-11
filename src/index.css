@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+@layer base {
+  html {
+    font-family: 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
+    direction: rtl;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Cairo', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Leaflet map RTL & clean UI polish */
+.leaflet-container {
+  font-family: 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  background-color: #e2e8f0;
+  z-index: 1;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 14px;
+  direction: rtl;
+  text-align: right;
+  font-family: 'IBM Plex Sans Arabic', system-ui, sans-serif;
+}
+
+.leaflet-control-attribution {
+  font-size: 10px !important;
+  direction: ltr;
+}
+
+.custom-landmark-pin,
+.custom-route-pin {
+  background: transparent;
+  border: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
