@@ -61,6 +61,7 @@ export interface PricingSettings {
   commissionPercent: number; // 15%
   minDriverWalletAlert: number; // 10 EGP
   villageRadiusKm: number; // 1.6 km
+  supportPhone: string; // Recharge & complaints phone number
 }
 
 export type OrderStatus =

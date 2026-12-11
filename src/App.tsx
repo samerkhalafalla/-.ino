@@ -420,6 +420,7 @@ function MeshwryWorkspace({ onOpenAdminRoute }: WorkspaceProps) {
 
 function AppRouter() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(detectAdminRoute);
+  const { settings } = useAppStore();
 
   useEffect(() => {
     const syncRoute = () => setIsAdminRoute(detectAdminRoute());

@@ -72,6 +72,7 @@ export const DEFAULT_PRICING_SETTINGS: PricingSettings = {
   commissionPercent: 15,
   minDriverWalletAlert: 10,
   villageRadiusKm: 1.6,
+  supportPhone: '01093837752',
 };
 
 export const DEFAULT_LANDMARKS: Landmark[] = [

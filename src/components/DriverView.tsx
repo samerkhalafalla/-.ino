@@ -5,6 +5,7 @@ import {
   Car,
   CheckCircle2,
   Clock,
+  Copy,
   CreditCard,
   FileCheck2,
   HandCoins,
@@ -12,10 +13,12 @@ import {
   LocateFixed,
   MapPinCheck,
   Navigation,
+  PhoneCall,
   Play,
   Power,
   RefreshCw,
   Send,
+  Smartphone,
   Upload,
   Volume2,
   VolumeX,
@@ -91,6 +94,9 @@ export const DriverView: React.FC<DriverViewProps> = ({ canUseMap = true }) => {
     type: 'new_order' | 'offer_accepted';
     order: Order;
   } | null>(null);
+
+  const [showRechargeModal, setShowRechargeModal] = useState(false);
+  const [rechargeCopied, setRechargeCopied] = useState(false);
 
   const seenPendingOrderIdsRef = useRef<Set<string>>(new Set());
   const seenPendingOfferKeysRef = useRef<Set<string>>(new Set());
@@ -497,7 +503,7 @@ export const DriverView: React.FC<DriverViewProps> = ({ canUseMap = true }) => {
     );
   }
 
-  const isLowBalance = driver.walletBalance < settings.minDriverWalletAlert;
+  const isLowBalance = driver.walletBalance < 11;
   const minVehicleFare = settings.vehicles[driver.vehicleType]?.minFare ?? 5;
   // Strict vehicle-type isolation: show ONLY pending orders matching this captain's vehicle type
   const pendingOrders = orders.filter(
@@ -762,13 +768,26 @@ export const DriverView: React.FC<DriverViewProps> = ({ canUseMap = true }) => {
         </div>
 
         {/* Wallet & Vehicle Summary */}
-        <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-emerald-700">
-              <Wallet className="h-5 w-5" />
+            <div
+              className={`flex h-12 w-12 items-center justify-center rounded-2xl border ${
+                isLowBalance
+                  ? 'border-red-300 bg-red-50 text-red-600 shadow-xs'
+                  : 'border-slate-200 bg-white text-emerald-700'
+              }`}
+            >
+              <Wallet className="h-6 w-6" />
             </div>
             <div>
-              <div className="text-xs text-slate-500">رصيد المحفظة</div>
+              <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                <span>رصيد المحفظة</span>
+                {isLowBalance && (
+                  <span className="rounded-md bg-red-100 px-1.5 py-0.5 text-[10px] font-black text-red-700">
+                    أقل من 11 ج.م
+                  </span>
+                )}
+              </div>
               <div
                 className={`text-xl font-extrabold tabular-nums ${
                   isLowBalance ? 'text-red-700' : 'text-slate-900'
@@ -778,11 +797,20 @@ export const DriverView: React.FC<DriverViewProps> = ({ canUseMap = true }) => {
               </div>
             </div>
           </div>
-          <div className="text-left text-xs">
-            <div className="font-bold text-emerald-700">حالة التوثيق: معتمد ونشط</div>
-            <div className="text-slate-500 tabular-nums">
-              {VEHICLE_LABELS[driver.vehicleType]} · {driver.plateNumber} · عمولة {settings.commissionPercent}%
-            </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowRechargeModal(true)}
+              className={`flex min-h-[40px] items-center gap-1.5 rounded-xl px-4 text-xs font-black transition shadow-xs ${
+                isLowBalance
+                  ? 'bg-red-600 text-white hover:bg-red-700 active:scale-95 animate-pulse'
+                  : 'bg-emerald-700 text-white hover:bg-emerald-800'
+              }`}
+            >
+              <Smartphone className="h-4 w-4" />
+              <span>إعادة التعبئة</span>
+            </button>
           </div>
         </div>
 
@@ -794,11 +822,23 @@ export const DriverView: React.FC<DriverViewProps> = ({ canUseMap = true }) => {
         )}
 
         {isLowBalance && (
-          <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
-            <span>
-              تنبيه انخفاض الرصيد: رصيدك أقل من الحد الأدنى ({settings.minDriverWalletAlert} ج.م). يرجى شحن المحفظة من الإدارة.
-            </span>
+          <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50/90 p-3.5 text-xs font-semibold text-red-950">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="h-5 w-5 shrink-0 text-red-600 mt-0.5" />
+              <div>
+                <div className="font-black text-red-950">تنبيه انخفاض الرصيد (أقل من 11 ج.م)</div>
+                <div className="text-[11px] text-red-800 mt-0.5">
+                  رصيدك الحالي {driver.walletBalance} ج.م. اضغط على إعادة التعبئة للتواصل وشحن المحفظة فوراً.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowRechargeModal(true)}
+              className="shrink-0 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-black text-white hover:bg-red-700 active:scale-95 shadow-xs"
+            >
+              إعادة التعبئة
+            </button>
           </div>
         )}
 
@@ -1304,6 +1344,76 @@ export const DriverView: React.FC<DriverViewProps> = ({ canUseMap = true }) => {
               <Navigation className="h-4 w-4" />
               <span>عرض الطلب والخريطة الآن</span>
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Driver Recharge Contact Modal */}
+      {showRechargeModal && (
+        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-900/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 space-y-4 shadow-2xl text-center">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-600 ring-4 ring-red-100">
+              <Smartphone className="h-7 w-7 text-red-600 animate-pulse" />
+            </div>
+
+            <div className="space-y-1">
+              <h3 className="text-base font-extrabold text-slate-900">
+                إعادة تعبئة رصيد المحفظة
+              </h3>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                يرجى التواصل لإعادة شحن المحفظة فوراً وتفعيل استقبال الرحلات:
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-red-200 bg-red-50/80 p-4 space-y-1.5">
+              <div className="text-[11px] font-bold text-red-800">
+                رقم الشحن والاستفسارات (إدارة مشواري)
+              </div>
+              <div
+                className="font-mono text-2xl font-black text-red-600 tracking-wider tabular-nums"
+                dir="ltr"
+              >
+                {settings.supportPhone || '01093837752'}
+              </div>
+            </div>
+
+            <div className="space-y-2 pt-1">
+              <a
+                href={`tel:${settings.supportPhone || '01093837752'}`}
+                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 text-xs font-black text-white shadow-sm transition hover:bg-red-700 active:scale-95"
+              >
+                <PhoneCall className="h-4 w-4" />
+                <span>اتصال مباشر الآن</span>
+              </a>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const phone = settings.supportPhone || '01093837752';
+                  if (navigator?.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(phone);
+                  }
+                  setRechargeCopied(true);
+                  window.setTimeout(() => setRechargeCopied(false), 2200);
+                }}
+                className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-bold text-slate-700 hover:bg-slate-100"
+              >
+                {rechargeCopied ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                ) : (
+                  <Copy className="h-4 w-4" />
+                )}
+                <span>{rechargeCopied ? 'تم نسخ الرقم بنجاح' : 'نسخ رقم الهاتف'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowRechargeModal(false)}
+                className="min-h-[40px] w-full rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                إغلاق
+              </button>
+            </div>
           </div>
         </div>
       )}

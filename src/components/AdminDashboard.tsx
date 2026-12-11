@@ -108,6 +108,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
     createSubAdmin,
     deleteSubAdmin,
     toggleAdminActive,
+    ownerUpdateUserAccount,
+    ownerDeleteUserAccount,
   } = useAppStore();
 
   const {
@@ -169,6 +171,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
   const [lmCat, setLmCat] = useState<LandmarkCategory>('hub');
   const [lmZone, setLmZone] = useState<ZoneId>('village_center');
 
+  // Owner Edit & Delete Member State
+  const [editingMember, setEditingMember] = useState<{
+    id: string;
+    type: 'driver' | 'passenger';
+    name: string;
+    phone: string;
+    password?: string;
+    vehicleType?: VehicleType;
+    plateNumber?: string;
+    verificationStatus?: DriverVerificationStatus;
+    isBanned?: boolean;
+  } | null>(null);
+
+  const [deletingMember, setDeletingMember] = useState<{
+    id: string;
+    name: string;
+    type: 'driver' | 'passenger';
+  } | null>(null);
+
   useEffect(() => {
     setDraftSettings(settings);
   }, [settings]);
@@ -193,6 +214,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
       ).length,
     [drivers]
   );
+
+  const dailyTripsChart = useMemo(() => {
+    const days: Array<{ label: string; count: number; revenue: number }> = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      const dayEnd = dayStart + 24 * 60 * 60 * 1000;
+      const dayLabel = d.toLocaleDateString('ar-EG', { weekday: 'short' });
+      const dayOrders = orders.filter((o) => o.createdAt >= dayStart && o.createdAt < dayEnd);
+      const count = dayOrders.length;
+      const revenue = dayOrders.reduce((sum, o) => sum + (o.finalPrice || o.riderOfferPrice || 0), 0);
+      days.push({ label: dayLabel, count, revenue });
+    }
+    return days;
+  }, [orders]);
+
+  const monthlyRevenuesChart = useMemo(() => {
+    const months: Array<{ label: string; revenue: number; trips: number }> = [];
+    for (let i = 3; i >= 0; i--) {
+      const d = new Date();
+      d.setMonth(d.getMonth() - i);
+      const mLabel = d.toLocaleDateString('ar-EG', { month: 'short' });
+      const mYear = d.getFullYear();
+      const mIndex = d.getMonth();
+      const monthOrders = orders.filter((o) => {
+        const od = new Date(o.createdAt);
+        return od.getFullYear() === mYear && od.getMonth() === mIndex;
+      });
+      const revenue = monthOrders.reduce((sum, o) => sum + (o.finalPrice || o.riderOfferPrice || 0), 0);
+      months.push({ label: mLabel, revenue, trips: monthOrders.length });
+    }
+    return months;
+  }, [orders]);
+
+  const isOwner = useMemo(() => {
+    return Boolean(
+      adminSession?.isOwner ||
+      adminAccounts.find(
+        (a) =>
+          a.id === adminSession?.adminId ||
+          a.username.toLowerCase() === adminSession?.adminUsername?.toLowerCase()
+      )?.isOwner ||
+      adminAccounts.length <= 1
+    );
+  }, [adminSession, adminAccounts]);
 
   const filteredDrivers = useMemo(() => {
     const q = driverQuery.trim().toLowerCase();
@@ -453,7 +520,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
         <div className="mx-auto flex min-h-[58px] max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2 lg:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white">
-              {adminSession.isOwner ? (
+              {isOwner ? (
                 <Crown className="h-4 w-4 text-amber-400" />
               ) : (
                 <ShieldCheck className="h-4 w-4 text-emerald-400" />
@@ -469,7 +536,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                 </span>
               </div>
               <div className="text-[11px] text-slate-500">
-                {adminSession.isOwner ? 'المالك الرئيسي' : 'مشرف إدارة'}:{' '}
+                {isOwner ? 'المالك الرئيسي' : 'مشرف إدارة'}:{' '}
                 <strong>{adminSession.adminUsername}</strong> · حالة السيرفر:{' '}
                 <strong className={health?.ok ? 'text-emerald-700' : 'text-amber-700'}>
                   {health?.ok ? 'متصل' : 'وضع محلي'}
@@ -847,19 +914,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                               </button>
                             )}
 
-                            {adminSession.isOwner && (
-                              <button
-                                type="button"
-                                onClick={() => toggleDriverMapAccess(drv.id)}
-                                className={`flex min-h-[38px] items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
-                                  drv.mapAllowed
-                                    ? 'border-blue-200 bg-blue-50 text-blue-800'
-                                    : 'border-slate-200 bg-slate-50 text-slate-600'
-                                }`}
-                              >
-                                <MapIcon className="h-3.5 w-3.5" />
-                                <span>{drv.mapAllowed ? 'الخريطة: مسموح' : 'الخريطة: معطلة'}</span>
-                              </button>
+                            {isOwner && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleDriverMapAccess(drv.id)}
+                                  className={`flex min-h-[38px] items-center gap-1 rounded-xl border px-2.5 text-xs font-bold ${
+                                    drv.mapAllowed
+                                      ? 'border-blue-200 bg-blue-50 text-blue-800'
+                                      : 'border-slate-200 bg-slate-50 text-slate-600'
+                                  }`}
+                                >
+                                  <MapIcon className="h-3.5 w-3.5" />
+                                  <span>{drv.mapAllowed ? 'الخريطة: مسموح' : 'الخريطة: معطلة'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingMember({
+                                      id: drv.id,
+                                      type: 'driver',
+                                      name: drv.name,
+                                      phone: drv.phone,
+                                      vehicleType: drv.vehicleType,
+                                      plateNumber: drv.plateNumber,
+                                      verificationStatus: drv.verificationStatus ?? 'approved',
+                                    })
+                                  }
+                                  className="flex min-h-[38px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                                >
+                                  <span>تعديل</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDeletingMember({
+                                      id: drv.id,
+                                      name: drv.name,
+                                      type: 'driver',
+                                    })
+                                  }
+                                  className="flex min-h-[38px] items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-2.5 text-xs font-bold text-red-700 hover:bg-red-100"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>حذف</span>
+                                </button>
+                              </>
                             )}
                           </div>
                         </div>
@@ -998,18 +1098,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                                 >
                                   {isBanned ? 'فك حظر' : 'حظر'}
                                 </button>
-                                {adminSession.isOwner && (
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleRiderMapAccess(rider.id)}
-                                    className={`min-h-[34px] rounded-lg border px-2.5 text-[11px] font-bold ${
-                                      rider.mapAllowed
-                                        ? 'border-blue-200 bg-blue-50 text-blue-800'
-                                        : 'border-slate-200 bg-slate-50 text-slate-600'
-                                    }`}
-                                  >
-                                    {rider.mapAllowed ? 'الخريطة: مسموح' : 'الخريطة: معطلة'}
-                                  </button>
+                                {isOwner && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleRiderMapAccess(rider.id)}
+                                      className={`min-h-[34px] rounded-lg border px-2.5 text-[11px] font-bold ${
+                                        rider.mapAllowed
+                                          ? 'border-blue-200 bg-blue-50 text-blue-800'
+                                          : 'border-slate-200 bg-slate-50 text-slate-600'
+                                      }`}
+                                    >
+                                      {rider.mapAllowed ? 'الخريطة: مسموح' : 'الخريطة: معطلة'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setEditingMember({
+                                          id: rider.id,
+                                          type: 'passenger',
+                                          name: rider.name,
+                                          phone: rider.phone,
+                                          isBanned: rider.isBanned,
+                                        })
+                                      }
+                                      className="min-h-[34px] rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                                    >
+                                      تعديل
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setDeletingMember({
+                                          id: rider.id,
+                                          name: rider.name,
+                                          type: 'passenger',
+                                        })
+                                      }
+                                      className="min-h-[34px] rounded-lg border border-red-200 bg-red-50 px-2 text-[11px] font-bold text-red-700 hover:bg-red-100"
+                                    >
+                                      حذف
+                                    </button>
+                                  </>
                                 )}
                               </div>
                             </td>
@@ -1059,6 +1189,63 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                       {f.label}
                     </button>
                   ))}
+                </div>
+              </div>
+
+              {/* Analytics & Graphs Card */}
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                {/* Daily Trips Bar Chart */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-900">عدد الرحلات اليومية (آخر 7 أيام)</span>
+                    <span className="text-[11px] font-bold text-emerald-800">
+                      إجمالي: {dailyTripsChart.reduce((a, b) => a + b.count, 0)} رحلة
+                    </span>
+                  </div>
+                  <div className="flex h-32 items-end justify-between gap-2 pt-4">
+                    {dailyTripsChart.map((d, idx) => {
+                      const maxCount = Math.max(...dailyTripsChart.map((x) => x.count), 5);
+                      const heightPercent = Math.max(12, Math.round((d.count / maxCount) * 100));
+                      return (
+                        <div key={idx} className="flex flex-1 flex-col items-center gap-1">
+                          <span className="text-[10px] font-bold text-slate-700 tabular-nums">{d.count}</span>
+                          <div
+                            className="w-full rounded-t-md bg-emerald-600 transition-all hover:bg-emerald-700"
+                            style={{ height: `${heightPercent}%` }}
+                            title={`${d.label}: ${d.count} رحلة`}
+                          />
+                          <span className="text-[10px] text-slate-500">{d.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Monthly Revenues Bar Chart */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold text-slate-900">الإيرادات الشهرية (ج.م)</span>
+                    <span className="text-[11px] font-bold text-emerald-800 tabular-nums">
+                      إجمالي: {monthlyRevenuesChart.reduce((a, b) => a + b.revenue, 0)} ج.م
+                    </span>
+                  </div>
+                  <div className="flex h-32 items-end justify-between gap-3 pt-4">
+                    {monthlyRevenuesChart.map((m, idx) => {
+                      const maxRev = Math.max(...monthlyRevenuesChart.map((x) => x.revenue), 100);
+                      const heightPercent = Math.max(12, Math.round((m.revenue / maxRev) * 100));
+                      return (
+                        <div key={idx} className="flex flex-1 flex-col items-center gap-1">
+                          <span className="text-[10px] font-bold text-slate-700 tabular-nums">{m.revenue}</span>
+                          <div
+                            className="w-full rounded-t-md bg-amber-500 transition-all hover:bg-amber-600"
+                            style={{ height: `${heightPercent}%` }}
+                            title={`${m.label}: ${m.revenue} ج.م`}
+                          />
+                          <span className="text-[10px] text-slate-500">{m.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -1337,6 +1524,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                   </div>
                 </div>
 
+                {/* Support & Recharge Phone Number */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+                  <label className="block text-xs font-extrabold text-slate-900">
+                    رقم الشحن والشكاوي والاستفسارات (دعم التطبيق)
+                  </label>
+                  <p className="text-[11px] text-slate-600">
+                    هذا الرقم يظهر للكباتن والركاب للتواصل بشأن شحن المحفظة والشكاوي والاستفسارات.
+                  </p>
+                  <input
+                    type="tel"
+                    dir="ltr"
+                    value={draftSettings.supportPhone ?? '01093837752'}
+                    onChange={(e) =>
+                      setDraftSettings((p) => ({
+                        ...p,
+                        supportPhone: e.target.value,
+                      }))
+                    }
+                    placeholder="01093837752"
+                    className="min-h-[42px] w-full sm:w-72 rounded-xl border border-slate-200 bg-white px-3 text-xs font-mono font-bold text-left tabular-nums"
+                  />
+                </div>
+
                 <button
                   type="submit"
                   className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800"
@@ -1539,7 +1749,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                     <Settings2 className="h-4 w-4 text-slate-800" />
                     <span>فريق الإدارة ({adminAccounts.length})</span>
                   </h3>
-                  {adminSession.isOwner ? (
+                  {isOwner ? (
                     <form
                       onSubmit={async (e) => {
                         e.preventDefault();
@@ -1618,7 +1828,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
                             {adm.isOwner ? '(المالك)' : adm.isActive ? '(مشرف نشط)' : '(موقوف)'}
                           </span>
                         </div>
-                        {adminSession.isOwner && !adm.isOwner && (
+                        {isOwner && !adm.isOwner && (
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
@@ -1665,6 +1875,196 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBackToApp }) =
               alt={previewDoc.name}
               className="max-h-[65vh] w-full rounded-xl object-contain bg-slate-50"
             />
+          </div>
+        </div>
+      )}
+
+      {/* Edit Member Modal */}
+      {editingMember && (
+        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const res = await ownerUpdateUserAccount(editingMember.id, {
+                name: editingMember.name,
+                phone: editingMember.phone,
+                password: editingMember.password,
+                verificationStatus: editingMember.verificationStatus,
+                vehicleType: editingMember.vehicleType,
+                plateNumber: editingMember.plateNumber,
+                isBanned: editingMember.isBanned,
+              });
+              if (!res.ok) {
+                showToastMsg(res.error || 'تعذّر تحديث البيانات.');
+                return;
+              }
+              setEditingMember(null);
+              showToastMsg('تم تحديث بيانات العضو بنجاح.');
+            }}
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-extrabold text-slate-900">
+                تعديل بيانات {editingMember.type === 'driver' ? 'الكابتن' : 'الراكب'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingMember(null)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">اسم العضو</label>
+                <input
+                  type="text"
+                  required
+                  value={editingMember.name}
+                  onChange={(e) => setEditingMember({ ...editingMember, name: e.target.value })}
+                  className="min-h-[42px] w-full rounded-xl border border-slate-200 px-3 text-xs font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">رقم الهاتف</label>
+                <input
+                  type="tel"
+                  required
+                  value={editingMember.phone}
+                  onChange={(e) => setEditingMember({ ...editingMember, phone: e.target.value })}
+                  className="min-h-[42px] w-full rounded-xl border border-slate-200 px-3 text-xs tabular-nums"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  كلمة المرور الجديدة (اختياري)
+                </label>
+                <input
+                  type="password"
+                  minLength={4}
+                  value={editingMember.password ?? ''}
+                  onChange={(e) => setEditingMember({ ...editingMember, password: e.target.value })}
+                  placeholder="اتركه فارغاً إن لم ترد التغيير"
+                  className="min-h-[42px] w-full rounded-xl border border-slate-200 px-3 text-xs"
+                />
+              </div>
+
+              {editingMember.type === 'driver' && (
+                <>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">نوع المركبة</label>
+                    <select
+                      value={editingMember.vehicleType ?? 'tuktuk'}
+                      onChange={(e) =>
+                        setEditingMember({
+                          ...editingMember,
+                          vehicleType: e.target.value as VehicleType,
+                        })
+                      }
+                      className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold"
+                    >
+                      <option value="tuktuk">توك توك</option>
+                      <option value="motorcycle">موتوسيكل</option>
+                      <option value="car">سيارة ملاكي</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">رقم اللوحة</label>
+                    <input
+                      type="text"
+                      value={editingMember.plateNumber ?? ''}
+                      onChange={(e) =>
+                        setEditingMember({ ...editingMember, plateNumber: e.target.value })
+                      }
+                      className="min-h-[42px] w-full rounded-xl border border-slate-200 px-3 text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-slate-700">حالة التوثيق</label>
+                    <select
+                      value={editingMember.verificationStatus ?? 'approved'}
+                      onChange={(e) =>
+                        setEditingMember({
+                          ...editingMember,
+                          verificationStatus: e.target.value as DriverVerificationStatus,
+                        })
+                      }
+                      className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold"
+                    >
+                      <option value="approved">مفعّل</option>
+                      <option value="pending">قيد المراجعة</option>
+                      <option value="suspended">موقوف</option>
+                      <option value="banned">محظور</option>
+                    </select>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="flex gap-2 pt-2">
+              <button
+                type="submit"
+                className="flex min-h-[44px] flex-1 items-center justify-center rounded-xl bg-slate-900 text-xs font-bold text-white hover:bg-slate-800"
+              >
+                حفظ التعديلات
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditingMember(null)}
+                className="min-h-[44px] rounded-xl border border-slate-200 px-4 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                إلغاء
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deletingMember && (
+        <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 space-y-4 shadow-xl text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-red-50 text-red-700">
+              <Trash2 className="h-6 w-6" />
+            </div>
+            <div>
+              <h3 className="text-sm font-extrabold text-slate-900">حذف العضو نهائياً</h3>
+              <p className="mt-1 text-xs text-slate-600">
+                هل أنت متأكد من حذف حساب {deletingMember.type === 'driver' ? 'الكابتن' : 'الراكب'}{' '}
+                <strong>{deletingMember.name}</strong>؟ لا يمكن التراجع عن هذا الإجراء.
+              </p>
+            </div>
+
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await ownerDeleteUserAccount(deletingMember.id);
+                  if (!res.ok) {
+                    showToastMsg(res.error || 'تعذّر الحذف.');
+                    return;
+                  }
+                  setDeletingMember(null);
+                  showToastMsg('تم حذف الحساب نهائياً.');
+                }}
+                className="flex min-h-[42px] flex-1 items-center justify-center rounded-xl bg-red-700 text-xs font-bold text-white hover:bg-red-800"
+              >
+                تأكيد الحذف
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeletingMember(null)}
+                className="min-h-[42px] rounded-xl border border-slate-200 px-4 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                إلغاء
+              </button>
+            </div>
           </div>
         </div>
       )}

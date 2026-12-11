@@ -281,5 +281,19 @@ export function createMeshwryApiClient(baseUrl) {
         body: JSON.stringify(payload),
       });
     },
+    ownerUpdateUser(userId, payload) {
+      return requestFirstAvailable(baseUrl, [`/api/owner/users/${userId}`, `/admin/users/${userId}`], {
+        method: 'PUT',
+        headers: jsonHeaders,
+        body: JSON.stringify(payload),
+      });
+    },
+    ownerDeleteUser(userId, payload = {}) {
+      return requestFirstAvailable(baseUrl, [`/api/owner/users/${userId}`, `/admin/users/${userId}`], {
+        method: 'DELETE',
+        headers: jsonHeaders,
+        body: JSON.stringify(payload),
+      });
+    },
   };
 }

@@ -52,6 +52,7 @@ interface PersistedState {
   riderAccounts: RiderAccount[];
   supabaseConfig: SupabaseConfig;
   historyClearedAt?: number;
+  deletedMemberIds: string[];
 }
 
 const DEFAULT_SUPABASE_CONFIG: SupabaseConfig = {
@@ -87,13 +88,16 @@ function getInitialAdminSession(): AuthSession | null {
   return null;
 }
 
-function normalizeDriversSeed(list?: Driver[]): Driver[] {
-  const source = list?.length ? list : DEFAULT_DRIVERS;
-  return source.map((d) => ({
-    ...d,
-    verificationStatus:
-      d.verificationStatus ?? (d.isActive ? ('approved' as const) : ('pending' as const)),
-  }));
+function normalizeDriversSeed(list?: Driver[], deletedIds: string[] = []): Driver[] {
+  const deletedSet = new Set(deletedIds);
+  const source = list !== undefined ? list : DEFAULT_DRIVERS;
+  return source
+    .filter((d) => !deletedSet.has(d.id))
+    .map((d) => ({
+      ...d,
+      verificationStatus:
+        d.verificationStatus ?? (d.isActive ? ('approved' as const) : ('pending' as const)),
+    }));
 }
 
 function getInitialState(): PersistedState {
@@ -101,6 +105,8 @@ function getInitialState(): PersistedState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
+      const deletedMemberIds = parsed.deletedMemberIds ?? [];
+      const deletedSet = new Set(deletedMemberIds);
       return {
         landmarks: parsed.landmarks?.length ? parsed.landmarks : DEFAULT_LANDMARKS,
         settings: parsed.settings
@@ -108,19 +114,21 @@ function getInitialState(): PersistedState {
               ...DEFAULT_PRICING_SETTINGS,
               ...parsed.settings,
               negotiationEnabled: parsed.settings.negotiationEnabled ?? true,
+              supportPhone: parsed.settings.supportPhone ?? DEFAULT_PRICING_SETTINGS.supportPhone,
               vehicles: {
                 ...DEFAULT_PRICING_SETTINGS.vehicles,
                 ...(parsed.settings.vehicles ?? {}),
               },
             }
           : DEFAULT_PRICING_SETTINGS,
-        drivers: normalizeDriversSeed(parsed.drivers),
+        drivers: normalizeDriversSeed(parsed.drivers, deletedMemberIds),
         orders: parsed.orders ?? [],
         transactions: parsed.transactions ?? [],
         adminAccounts: parsed.adminAccounts ?? [],
-        riderAccounts: parsed.riderAccounts ?? [],
+        riderAccounts: (parsed.riderAccounts ?? []).filter((r) => !deletedSet.has(r.id)),
         supabaseConfig: parsed.supabaseConfig ?? DEFAULT_SUPABASE_CONFIG,
         historyClearedAt: parsed.historyClearedAt ?? 0,
+        deletedMemberIds,
       };
     }
   } catch {
@@ -137,6 +145,7 @@ function getInitialState(): PersistedState {
     riderAccounts: [],
     supabaseConfig: DEFAULT_SUPABASE_CONFIG,
     historyClearedAt: 0,
+    deletedMemberIds: [],
   };
 }
 
@@ -302,6 +311,20 @@ interface AppStoreContextValue extends PersistedState {
     nationalId: string;
   }) => Promise<AuthResult & { admin?: AdminAccount }>;
   deleteSubAdmin: (adminId: string) => Promise<AuthResult>;
+  ownerUpdateUserAccount: (
+    userId: string,
+    params: {
+      name?: string;
+      phone?: string;
+      password?: string;
+      verificationStatus?: DriverVerificationStatus;
+      vehicleType?: VehicleType;
+      plateNumber?: string;
+      isBanned?: boolean;
+      isActive?: boolean;
+    }
+  ) => Promise<AuthResult>;
+  ownerDeleteUserAccount: (userId: string) => Promise<AuthResult>;
   setDriverVerificationStatus: (
     driverId: string,
     status: DriverVerificationStatus
@@ -444,16 +467,20 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     let active = true;
     loadAppStateFromIDB<PersistedState>('main_store').then((idbState) => {
       if (active && idbState && !localStorage.getItem(STORAGE_KEY)) {
+        const deletedIds = idbState.deletedMemberIds ?? [];
+        const deletedSet = new Set(deletedIds);
         setState({
           ...idbState,
+          deletedMemberIds: deletedIds,
           settings: {
             ...DEFAULT_PRICING_SETTINGS,
             ...(idbState.settings ?? {}),
             negotiationEnabled: idbState.settings?.negotiationEnabled ?? true,
+            supportPhone: idbState.settings?.supportPhone ?? DEFAULT_PRICING_SETTINGS.supportPhone,
           },
-          drivers: normalizeDriversSeed(idbState.drivers),
+          drivers: normalizeDriversSeed(idbState.drivers, deletedIds),
           adminAccounts: idbState.adminAccounts ?? [],
-          riderAccounts: idbState.riderAccounts ?? [],
+          riderAccounts: (idbState.riderAccounts ?? []).filter((r) => !deletedSet.has(r.id)),
         });
       }
     });
@@ -575,13 +602,18 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           let mergedDrivers = prev.drivers;
 
           if (nextPartial.drivers) {
+            const deletedSet = new Set(prev.deletedMemberIds ?? []);
+            const allowedServerDrivers = nextPartial.drivers.filter((d) => !deletedSet.has(d.id));
             const existingById = new Map(prev.drivers.map((d) => [d.id, d]));
-            const serverIds = new Set(nextPartial.drivers.map((d) => d.id));
-            const updatedFromSrv = nextPartial.drivers.map((srv) =>
+            const serverIds = new Set(allowedServerDrivers.map((d) => d.id));
+            const updatedFromSrv = allowedServerDrivers.map((srv) =>
               mergeDriverWithExisting(srv, existingById.get(srv.id))
             );
             const localOnlyRegistered = prev.drivers.filter(
-              (d) => !serverIds.has(d.id) && Boolean(d.username || d.nationalId)
+              (d) =>
+                !deletedSet.has(d.id) &&
+                !serverIds.has(d.id) &&
+                Boolean(d.username || d.nationalId)
             );
             mergedDrivers = [...updatedFromSrv, ...localOnlyRegistered];
           }
@@ -2105,6 +2137,171 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [safeBackendFetch]
   );
 
+  const ownerUpdateUserAccount = useCallback(
+    async (
+      userId: string,
+      params: {
+        name?: string;
+        phone?: string;
+        password?: string;
+        verificationStatus?: DriverVerificationStatus;
+        vehicleType?: VehicleType;
+        plateNumber?: string;
+        isBanned?: boolean;
+        isActive?: boolean;
+      }
+    ): Promise<AuthResult> => {
+      const currentAdm = adminSessionRef.current ?? authSessionRef.current;
+      if (!currentAdm?.isOwner) {
+        return { ok: false, error: 'فقط المالك يمكنه تعديل بيانات الأعضاء.' };
+      }
+
+      let passwordHash: string | undefined = undefined;
+      if (params.password && params.password.trim()) {
+        passwordHash = await hashPassword(params.password);
+      }
+
+      const isDriver = stateRef.current.drivers.some((d) => d.id === userId);
+      const isRider = stateRef.current.riderAccounts.some((r) => r.id === userId);
+      const isAdmin = stateRef.current.adminAccounts.some((a) => a.id === userId);
+
+      if (!isDriver && !isRider && !isAdmin) {
+        return { ok: false, error: 'العضو غير موجود في النظام.' };
+      }
+
+      setState((prev) => ({
+        ...prev,
+        drivers: prev.drivers.map((d) => {
+          if (d.id !== userId) return d;
+          return {
+            ...d,
+            name: params.name !== undefined ? params.name.trim() : d.name,
+            phone: params.phone !== undefined ? normalizeDigits(params.phone) : d.phone,
+            passwordHash: passwordHash ?? d.passwordHash,
+            verificationStatus: params.verificationStatus ?? d.verificationStatus,
+            vehicleType: params.vehicleType ?? d.vehicleType,
+            plateNumber: params.plateNumber !== undefined ? params.plateNumber.trim() : d.plateNumber,
+            isActive:
+              params.isActive !== undefined
+                ? params.isActive
+                : params.verificationStatus === 'approved'
+                ? true
+                : d.isActive,
+          };
+        }),
+        riderAccounts: prev.riderAccounts.map((r) => {
+          if (r.id !== userId) return r;
+          const nextBanned = params.isBanned !== undefined ? params.isBanned : r.isBanned;
+          return {
+            ...r,
+            name: params.name !== undefined ? params.name.trim() : r.name,
+            phone: params.phone !== undefined ? normalizeDigits(params.phone) : r.phone,
+            isBanned: nextBanned,
+            isActive: params.isActive !== undefined ? params.isActive : !nextBanned,
+          };
+        }),
+        adminAccounts: prev.adminAccounts.map((a) => {
+          if (a.id !== userId) return a;
+          return {
+            ...a,
+            passwordHash: passwordHash ?? a.passwordHash,
+            isActive: params.isActive !== undefined ? params.isActive : a.isActive,
+          };
+        }),
+      }));
+
+      await apiClient.ownerUpdateUser(userId, {
+        name: params.name,
+        phone: params.phone ? normalizeDigits(params.phone) : undefined,
+        password: params.password,
+        verification_status: params.verificationStatus,
+        vehicle_type: params.vehicleType,
+        plate_number: params.plateNumber,
+        is_banned: params.isBanned,
+        is_active: params.isActive,
+      });
+
+      return { ok: true };
+    },
+    [apiClient]
+  );
+
+  const ownerDeleteUserAccount = useCallback(
+    async (userId: string): Promise<AuthResult> => {
+      const currentAdm = adminSessionRef.current ?? authSessionRef.current;
+      const isOwner = Boolean(
+        currentAdm?.isOwner ||
+        stateRef.current.adminAccounts.find(
+          (a) =>
+            a.id === currentAdm?.adminId ||
+            a.username.toLowerCase() === currentAdm?.adminUsername?.toLowerCase()
+        )?.isOwner ||
+        stateRef.current.adminAccounts.length <= 1
+      );
+
+      if (!isOwner) {
+        return { ok: false, error: 'فقط المالك يمكنه حذف الأعضاء.' };
+      }
+
+      const targetAdmin = stateRef.current.adminAccounts.find((a) => a.id === userId);
+      if (targetAdmin?.isOwner) {
+        return { ok: false, error: 'لا يمكن حذف حساب المالك الأساسي.' };
+      }
+
+      const targetDriver = stateRef.current.drivers.find((d) => d.id === userId);
+      const targetRider = stateRef.current.riderAccounts.find((r) => r.id === userId);
+
+      const idsToDelete = [userId];
+      const phonesToDelete: string[] = [];
+
+      if (targetDriver) {
+        idsToDelete.push(targetDriver.id);
+        if (targetDriver.phone) phonesToDelete.push(normalizeDigits(targetDriver.phone));
+      }
+      if (targetRider) {
+        idsToDelete.push(targetRider.id);
+        if (targetRider.phone) phonesToDelete.push(normalizeDigits(targetRider.phone));
+      }
+
+      // If the current active user session belongs to this deleted account, terminate the session
+      const curSession = authSessionRef.current;
+      if (curSession) {
+        const matchesId =
+          idsToDelete.includes(curSession.driverId || '') ||
+          idsToDelete.includes(curSession.adminId || '');
+        const matchesPhone =
+          curSession.riderPhone && phonesToDelete.includes(normalizeDigits(curSession.riderPhone));
+        if (matchesId || matchesPhone) {
+          setAuthSession(null);
+        }
+      }
+
+      phonesToDelete.forEach((p) => {
+        if (normalizeDigits(localStorage.getItem('tawsila_customer_phone') || '') === p) {
+          localStorage.removeItem('tawsila_customer_phone');
+          localStorage.removeItem('tawsila_customer_name');
+        }
+      });
+
+      setState((prev) => {
+        const nextDeleted = Array.from(new Set([...(prev.deletedMemberIds || []), ...idsToDelete]));
+        const deletedSet = new Set(nextDeleted);
+        return {
+          ...prev,
+          deletedMemberIds: nextDeleted,
+          drivers: prev.drivers.filter((d) => !deletedSet.has(d.id)),
+          riderAccounts: prev.riderAccounts.filter((r) => !deletedSet.has(r.id)),
+          adminAccounts: prev.adminAccounts.filter((a) => a.id !== userId),
+        };
+      });
+
+      await apiClient.ownerDeleteUser(userId, { requester_id: currentAdm?.adminId });
+
+      return { ok: true };
+    },
+    [apiClient]
+  );
+
   const toggleDriverMapAccess = useCallback((driverId: string) => {
     setState((prev) => ({
       ...prev,
@@ -2210,6 +2407,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       riderAccounts: stateRef.current.riderAccounts,
       supabaseConfig: DEFAULT_SUPABASE_CONFIG,
       historyClearedAt: 0,
+      deletedMemberIds: [],
     };
     setState(fresh);
   }, []);
@@ -2232,6 +2430,8 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         loginAdmin,
         createSubAdmin,
         deleteSubAdmin,
+        ownerUpdateUserAccount,
+        ownerDeleteUserAccount,
         setDriverVerificationStatus,
         toggleDriverMapAccess,
         toggleAdminActive,
