@@ -38,20 +38,19 @@ jobs:
 
       - name: Fix duplicate Kotlin stdlib classes
         run: |
-          node -e '
-            const fs = require("fs");
-            const path = "android/app/build.gradle";
-            let content = fs.readFileSync(path, "utf8");
-            const block = `
-configurations.all {
-    exclude group: '\''org.jetbrains.kotlin'\'', module: '\''kotlin-stdlib-jdk7'\''
-    exclude group: '\''org.jetbrains.kotlin'\'', module: '\''kotlin-stdlib-jdk8'\''
-}
-`;
-            if (!content.includes("kotlin-stdlib-jdk8")) {
-              content = content.replace(/android\s*\{/, "android {\n" + block);
-              fs.writeFileSync(path, content, "utf8");
-            }
+          python3 -c '
+          from pathlib import Path
+          p = Path("android/app/build.gradle")
+          text = p.read_text(encoding="utf-8")
+          block = """
+          configurations.all {
+              exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk7"
+              exclude group: "org.jetbrains.kotlin", module: "kotlin-stdlib-jdk8"
+          }
+          """
+          if "kotlin-stdlib-jdk8" not in text:
+              text = text.replace("android {", "android {" + block, 1)
+              p.write_text(text, encoding="utf-8")
           '
 
       - name: Build Debug APK
